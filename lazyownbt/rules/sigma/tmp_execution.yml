@@ -1,0 +1,26 @@
+title: Execution From World-Writable Directory
+id: 0c9d6a11-2b7e-4c85-9f2a-6e1d3b8c4a52
+status: stable
+description: >
+  Detects a process image executed from /tmp, /var/tmp or /dev/shm.
+  Droppers and beacon stagers commonly run from these directories because
+  they are writable without privileges.
+author: LazyOwnBT
+date: 2026-12-08
+references:
+  - https://attack.mitre.org/techniques/T1059/
+tags:
+  - attack.execution
+  - attack.t1059
+logsource:
+  category: process_creation
+detection:
+  selection:
+    Image|startswith:
+      - '/tmp/'
+      - '/var/tmp/'
+      - '/dev/shm/'
+  condition: selection
+falsepositives:
+  - Build tools and installers that stage binaries in /tmp.
+level: medium

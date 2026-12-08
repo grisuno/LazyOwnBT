@@ -39,14 +39,8 @@ from lupa import LuaRuntime
 # string. Este shim expone la firma antigua (`cmd2.style(text, fg=...)`,
 # `cmd2.style(text, bold=True)`) usando la nueva implementación por debajo,
 # así NO hay que reescribir las 61 llamadas de abajo.
-try:
-    from cmd2.styles import Style, Color as _Cmd2Color
-except Exception:  # pragma: no cover — entornos sin cmd2.styles
-    _Cmd2Color = None  # type: ignore[assignment]
-
-
 class Fg:
-    """Color foreground (compat). Mapea al enum `cmd2.styles.Color`."""
+    """Color foreground (compat)."""
 
     DEFAULT = "default"
     BLACK = "black"
@@ -59,38 +53,34 @@ class Fg:
     WHITE = "white"
 
 
-_COLOR_MAP = {
-    Fg.DEFAULT: "default",
-    Fg.BLACK: "black",
-    Fg.RED: "red",
-    Fg.GREEN: "green",
-    Fg.YELLOW: "yellow",
-    Fg.BLUE: "blue",
-    Fg.MAGENTA: "magenta",
-    Fg.CYAN: "cyan",
-    Fg.WHITE: "white",
+_ANSI_FG = {
+    Fg.DEFAULT: "",
+    Fg.BLACK: "30",
+    Fg.RED: "31",
+    Fg.GREEN: "32",
+    Fg.YELLOW: "33",
+    Fg.BLUE: "34",
+    Fg.MAGENTA: "35",
+    Fg.CYAN: "36",
+    Fg.WHITE: "37",
 }
 
 
 def style(text, fg=None, bold=False, **_ignored):
-    """Equivalente funcional de la antigua `cmd2.style(text, fg=..., bold=...)`.
+    """ANSI equivalent of the old ``cmd2.style(text, fg=..., bold=...)``.
 
-    Acepta los kwargs que el código de este archivo usa (`fg`, `bold`) y
-    devuelve el string ya coloreado. Si el runtime no tiene la nueva API
-    de estilos, devuelve el texto intacto.
+    Accepts the kwargs used across this file (``fg``, ``bold``) and returns
+    the already-colored string. With no styling it returns plain text.
     """
-    if _Cmd2Color is None:
-        return str(text)
-    kwargs: dict = {}
-    if fg is not None:
-        color_name = _COLOR_MAP.get(fg, str(fg))
-        kwargs["color"] = getattr(_Cmd2Color, color_name.upper(), _Cmd2Color.DEFAULT)
+    codes = []
     if bold:
-        kwargs["bold"] = True
-    if not kwargs:
+        codes.append("1")
+    color = _ANSI_FG.get(fg or Fg.DEFAULT, "")
+    if color:
+        codes.append(color)
+    if not codes:
         return str(text)
-    s = Style(**kwargs)
-    return f"{s}{text}{Style()}"
+    return f"\033[{';'.join(codes)}m{text}\033[0m"
 
 
 # Inyecta el shim en el módulo `cmd2` para que las 61 llamadas del tipo
@@ -116,6 +106,7 @@ import re
 import queue
 import tempfile
 import hashlib
+import warnings
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from pathlib import Path
@@ -126,7 +117,6 @@ from rich.panel import Panel
 from rich.markdown import Markdown
 
 # RAG imports
-from langchain_community.document_loaders import PyMuPDFLoader, TextLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_chroma import Chroma
 from langchain_ollama import OllamaEmbeddings
@@ -171,6 +161,7 @@ hardening_category = "5. Endurecimiento del Sistema"
 response_category = "6. Respuesta a Incidentes"
 reporting_category = "7. Reportes"
 config_category = "8. Configuración"
+defense_loop_category = "9. Bucle Defensivo"
 
 # Constantes
 DEFAULT_CONFIG = {
@@ -308,6 +299,18 @@ class RAGManager:
             logging.error(f"Error querying Ollama: {e}")
             return f"Error querying LLM: {str(e)}"
     
+    @staticmethod
+    def _load_file_text(file_path: Path) -> str:
+        """Read a supported file as plain text (PDF through PyMuPDF)."""
+        if file_path.suffix.lower() == ".pdf":
+            try:
+                import pymupdf as fitz
+            except ImportError:
+                import fitz
+            with fitz.open(str(file_path)) as document:
+                return "\n".join(page.get_text() for page in document)
+        return file_path.read_text(encoding="utf-8", errors="ignore")
+
     def process_file_to_rag(self, file_path: Path) -> bool:
         """Process a file, add it to the RAG knowledge base, and cache embeddings."""
         try:
@@ -317,21 +320,15 @@ class RAGManager:
             )
             
             # Handle different file types
-            if file_extension == '.pdf':
-                loader = PyMuPDFLoader(str(file_path))
-            elif file_extension in ['.txt', '.md', '.log', '', '.yaml', '.csv', '.json', '.nmap']:
-                loader = TextLoader(str(file_path))
-            else:
+            if file_extension not in ['.pdf', '.txt', '.md', '.log', '', '.yaml', '.csv', '.json', '.nmap']:
                 logging.warning(f"Unsupported file type for RAG: {file_extension}")
                 return False
             
             # Load and split documents
-            data = loader.load()
-            chunks = text_splitter.split_documents(data)
+            chunks = text_splitter.split_text(self._load_file_text(file_path))
             
             # Cache embeddings for each chunk
-            for chunk in chunks:
-                chunk_content = chunk.page_content
+            for chunk_content in chunks:
                 cache_key = self.get_cache_key(chunk_content)
                 if cache_key not in self.embedding_cache:
                     embedding = self.embeddings.embed_documents([chunk_content])[0]
@@ -350,14 +347,14 @@ class RAGManager:
             
             # Add to vectorstore
             if self.vectorstore is None:
-                self.vectorstore = Chroma.from_documents(
-                    documents=chunks, 
-                    embedding=self.embeddings, 
+                self.vectorstore = Chroma.from_texts(
+                    texts=chunks,
+                    embedding=self.embeddings,
                     persist_directory=self.persist_dir
                 )
                 self.retriever = self.vectorstore.as_retriever()
             else:
-                self.vectorstore.add_documents(documents=chunks)
+                self.vectorstore.add_texts(texts=chunks)
                 self.vectorstore.persist()
             
             logging.info(f"Added {file_path} to RAG knowledge base with {len(chunks)} chunks")
@@ -574,33 +571,6 @@ class Database:
             self.conn.close()
             logger.info("Conexión a la base de datos cerrada.")
 
-
-    def execute(self, query: str, params: tuple = ()) -> List[sqlite3.Row]:
-        """Ejecuta una consulta SQL y devuelve los resultados."""
-        try:
-            self.cursor.execute(query, params)
-            self.conn.commit() # Asegurar commit para DML que no sea INSERT
-            return self.cursor.fetchall()
-        except sqlite3.Error as e:
-            logger.error(f"Error en consulta SQL: {e}, Query: {query}, Params: {params}")
-            return []
-
-    def insert(self, query: str, params: tuple = ()) -> Optional[int]:
-        """Inserta datos en la base de datos y devuelve el ID del último registro."""
-        try:
-            self.cursor.execute(query, params)
-            self.conn.commit()
-            return self.cursor.lastrowid
-        except sqlite3.Error as e:
-            logger.error(f"Error al insertar datos: {e}, Query: {query}, Params: {params}")
-            self.conn.rollback()
-            return None
-
-    def close(self) -> None:
-        """Cierra la conexión a la base de datos."""
-        if self.conn:
-            self.conn.close()
-            logger.info("Conexión a la base de datos cerrada.")
 
 class Alert:
     """Clase para representar y manejar alertas."""
@@ -2286,15 +2256,35 @@ class LogAnalyzer:
                 alert.save_to_db(self.db)
         return findings
 
-    def _load_ai_model(self):
-        """Carga el modelo de IA y el vectorizador si están disponibles."""
+    _ai_model_cache: Optional[Tuple[Any, Any]] = None
+    _ai_version_warned = False
+
+    def _load_ai_model(self, force: bool = False):
+        """Carga el modelo de IA y el vectorizador si están disponibles.
+
+        El par (modelo, vectorizador) se cachea a nivel de clase para no
+        recargarlo por cada LogAnalyzer; ``force`` recarga tras un reentreno.
+        """
+        if not force and LogAnalyzer._ai_model_cache is not None:
+            self.ai_model, self.ai_vectorizer = LogAnalyzer._ai_model_cache
+            return
         model_path = os.path.join("sessions", "ai_model", "malicious_command_model.pkl")
         vectorizer_path = os.path.join("sessions", "ai_model", "tfidf_vectorizer.pkl")
 
         try:
             if os.path.exists(model_path) and os.path.exists(vectorizer_path):
-                self.ai_model = joblib.load(model_path)
-                self.ai_vectorizer = joblib.load(vectorizer_path)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    self.ai_model = joblib.load(model_path)
+                    self.ai_vectorizer = joblib.load(vectorizer_path)
+                if any("Trying to unpickle estimator" in str(item.message) for item in caught):
+                    if not LogAnalyzer._ai_version_warned:
+                        logger.warning(
+                            "Modelo de IA entrenado con otra versión de scikit-learn; "
+                            "ejecuta 'ai_retrain' para regenerarlo."
+                        )
+                        LogAnalyzer._ai_version_warned = True
+                LogAnalyzer._ai_model_cache = (self.ai_model, self.ai_vectorizer)
                 logger.info(f"✅ Modelo de IA cargado correctamente desde: {model_path}")
             else:
                 logger.warning(f"⚠ No se encontró el modelo de IA en {model_path} o {vectorizer_path}")
@@ -3489,12 +3479,6 @@ class LazyOwnApp(cmd2.Cmd):
             excluded_files=['COMMANDS.md', '.gitignore'],
             min_file_size=10
         )
-        # Inicializar la base de datos
-        self.db = Database(self.config.get("database", {}).get("path", "blue_team.db"))
-        
-        # Inicializar el analizador de logs
-        self.log_analyzer = LogAnalyzer(self.config.get("log_analyzer", {}), self.db)
-        
         # Estado del CLI
         self.monitoring_active = False
         self.monitor_thread = None
@@ -3510,7 +3494,8 @@ class LazyOwnApp(cmd2.Cmd):
             'Investigación': ['search', 'timeline', 'ioc', 'users', 'hosts'],
             'Alertas': ['alerts', 'respond', 'triage', 'escalate'],
             'Reportes': ['report', 'export', 'statistics'],
-            'Sistema': ['config', 'status', 'debug', 'help', 'exit']
+            'Sistema': ['config', 'status', 'debug', 'help', 'exit'],
+            'Bucle Defensivo': ['auto_loop', 'loop', 'tasks', 'drill', 'detect', 'honeypot']
         }
         
         # Inicializar el filtro de alertas
@@ -3536,10 +3521,8 @@ class LazyOwnApp(cmd2.Cmd):
         del cmd2.Cmd.do_history
 
 
-        self.config = self._load_config(config_file)
-        self.db = Database(self.config["database_path"])
-
         # Inicializar módulos principales
+        self.db = self._initialize_database()
         self.process_monitor = ProcessMonitor(self.config, self.db)
         self.network_monitor = NetworkMonitor(self.config, self.db)
         self.fim = FileIntegrityMonitor(self.config, self.db)
@@ -3550,12 +3533,10 @@ class LazyOwnApp(cmd2.Cmd):
         self.file_integrity_monitor = FileIntegrityMonitor(self.config, self.db)
         self.system_hardener = SystemHardener(self.config, self.db)
         self.memory_scanner = MemoryScanner(self.config, self.db)
-        logger.info("LazyOwnApp inicializada.")
-        self.app = self
-  
-        self.db = self._initialize_database()
         self.log_analyzer = LogAnalyzer(self.config, self.db)
         self.monitor = RealTimeLogMonitor(self.config, self.db)
+        self.app = self
+        logger.info("LazyOwnApp inicializada.")
 
     def _load_config(self, config_file: Optional[str]) -> Dict:
         """Carga la configuración desde un archivo JSON o usa los defaults."""
@@ -3950,7 +3931,7 @@ class LazyOwnApp(cmd2.Cmd):
             joblib.dump(vectorizer, os.path.join("sessions", "ai_model", "tfidf_vectorizer.pkl"))
             
             # Recargar el modelo en el analizador
-            self.log_analyzer._load_ai_model()
+            self.log_analyzer._load_ai_model(force=True)
             
             self.poutput(cmd2.style("✅ Modelo de IA reentrenado y actualizado correctamente", fg=Fg.GREEN))
             self.poutput(f"   • Datos utilizados: {len(df)} ejemplos")
@@ -4479,6 +4460,17 @@ class LazyOwnApp(cmd2.Cmd):
     def do_quit(self, arg):
         """Quit the application."""
         self.sentinel.stop()
+        databases = (
+            getattr(self.sentinel, "db", None),
+            getattr(getattr(self.sentinel, "rag_manager", None), "db", None),
+            self.db,
+        )
+        for database in databases:
+            if database is not None and hasattr(database, "close"):
+                try:
+                    database.close()
+                except Exception as exc:
+                    logger.debug(f"Error cerrando base de datos: {exc}")
         return True
 
     def do_debug(self, arg):
@@ -5308,6 +5300,147 @@ class LazyOwnApp(cmd2.Cmd):
         else:
             self.poutput("No se encontraron indicios de actividad del equipo rojo.")
     
+
+    # --- Bucle Defensivo ---
+
+    def _run_lazyownbt_cli(self, command: str, args: str) -> None:
+        """Delegate a shell command to the lazyownbt CLI."""
+        import shlex
+
+        from lazyownbt.cli import main as lazyownbt_main
+
+        try:
+            lazyownbt_main([command, *shlex.split(args)])
+        except SystemExit as exc:
+            if exc.code:
+                self.poutput(style(f"lazyownbt {command}: {exc.code}", fg=Fg.RED))
+        except KeyboardInterrupt:
+            self.poutput("\ninterrumpido")
+        except Exception as exc:
+            self.poutput(style(f"lazyownbt {command}: error: {exc}", fg=Fg.RED))
+
+    @cmd2.with_category(defense_loop_category)
+    def do_auto_loop(self, args):
+        """Ejecuta el bucle defensivo autónomo.
+
+        Uso: auto_loop [--rounds N] [--armed] [--llm] [--target H]
+                       [--targets a,b] [--workers N] [--sandbox-root DIR]
+                       [--events FILE] [--stop-on high|critical] [--json]
+        Uso: auto_loop --targets host-a,host-b --workers 2
+        """
+        self._run_lazyownbt_cli("loop", args)
+
+    @cmd2.with_category(defense_loop_category)
+    def do_loop(self, args):
+        """Alias de auto_loop."""
+        self.do_auto_loop(args)
+
+    @cmd2.with_category(defense_loop_category)
+    def do_tasks(self, args):
+        """Gestiona tareas defensivas: list, show, kill o steer.
+
+        Uso: tasks list
+        Uso: tasks show <task_id>
+        Uso: tasks kill <task_id>
+        Uso: tasks steer <task_id> --stop-on critical --note "texto"
+        Uso: tasks steer <task_id> --pause|--resume
+        """
+        self._run_lazyownbt_cli("tasks", args)
+
+    @cmd2.with_category(defense_loop_category)
+    def do_drill(self, args):
+        """Ejecuta un drill rojo/azul contra el bucle defensivo.
+
+        Uso: drill [--red-cmd 'CMD'] [--rounds N] [--json] [--no-stop]
+        """
+        self._run_lazyownbt_cli("drill", args)
+
+    @cmd2.with_category(defense_loop_category)
+    def do_detect(self, args):
+        """Evalúa un evento JSON contra las reglas Sigma/YARA/IOC.
+
+        Uso: detect {"kind": "http", "fields": {"method": "POST", "uri": "/report/"}}
+        """
+        from lazyownbt.detection.engine import DetectionEngine
+        from lazyownbt.detection.events import Event
+
+        payload = args.strip()
+        if not payload:
+            self.poutput(style("Uso: detect <evento JSON>", fg=Fg.YELLOW))
+            return
+        try:
+            data = json.loads(payload)
+            if not isinstance(data, dict):
+                raise ValueError("el evento debe ser un objeto JSON")
+            event = Event.from_dict(data)
+        except (json.JSONDecodeError, ValueError) as exc:
+            self.poutput(style(f"Evento inválido: {exc}", fg=Fg.RED))
+            return
+        detections = DetectionEngine.from_defaults().evaluate(event)
+        if not detections:
+            self.poutput("Sin detecciones.")
+            return
+        for detection in detections:
+            self.poutput(
+                style(f"[{detection.severity:>8}]", fg=Fg.RED if detection.severity_rank >= 3 else Fg.YELLOW)
+                + f" {detection.rule_id} ({detection.source}) - {detection.title}"
+            )
+
+    @cmd2.with_category(defense_loop_category)
+    def do_honeypot(self, args):
+        """Superficie de decepción: serve, captures o replay.
+
+        Uso: honeypot serve [--host H] [--port P]
+        Uso: honeypot captures [--limit N]
+        Uso: honeypot replay [--limit N]
+        """
+        import shlex
+
+        from lazyownbt.detection.engine import DetectionEngine
+        from lazyownbt.honeypot import HoneypotStore, captures_to_events, run_honeypot
+
+        parts = shlex.split(args)
+        action = parts[0] if parts else "serve"
+        db_path = os.environ.get("LAZYOWN_HONEYPOT_DB", "./honeypot.db")
+
+        def _flag(name: str, default: str) -> str:
+            return parts[parts.index(name) + 1] if name in parts and parts.index(name) + 1 < len(parts) else default
+
+        if action == "serve":
+            host = _flag("--host", "127.0.0.1")
+            port = int(_flag("--port", "8888"))
+            self.poutput(f"honeypot en http://{host}:{port} (Ctrl+C para parar)")
+            try:
+                run_honeypot(host=host, port=port, db_path=db_path)
+            except KeyboardInterrupt:
+                self.poutput("\nhoneypot detenido")
+            return
+
+        store = HoneypotStore(db_path)
+        limit = int(_flag("--limit", "20"))
+        if action == "captures":
+            captures = store.fetch(limit=limit)
+            if not captures:
+                self.poutput("Sin capturas.")
+                return
+            for capture in captures:
+                tags = ",".join(capture.tags) or "-"
+                self.poutput(
+                    f"{capture.timestamp} {capture.remote_addr} {capture.method} "
+                    f"{capture.path} [{capture.severity}] tags={tags}"
+                )
+            return
+        if action == "replay":
+            events = captures_to_events(store, limit=limit)
+            detections = DetectionEngine.from_defaults().evaluate_many(events)
+            if not detections:
+                self.poutput("Sin detecciones en las capturas.")
+                return
+            for detection in detections:
+                self.poutput(f"[{detection.severity:>8}] {detection.rule_id} - {detection.title}")
+            return
+        self.poutput(style("Uso: honeypot serve|captures|replay [--limit N]", fg=Fg.YELLOW))
+
 
 
 if __name__ == '__main__':

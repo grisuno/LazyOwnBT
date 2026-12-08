@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from lazyownbt.config import ConfigError, load_settings
-from lazyownbt.security import SecretsFilter, install_secrets_filter, verify_password
-
+from lazyownbt.security import SecretsFilter, verify_password
 
 # ---------- SEC-001.1: no hardcoded secrets en el código ----------
 

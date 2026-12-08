@@ -15,6 +15,11 @@
 | CFG-001  | Configuración desde entorno         | [configuration.md](./configuration.md)|
 | CFG-002  | requirements.txt como contrato      | [configuration.md](./configuration.md)|
 | OPS-001  | Validación + refactor + docs        | [operations.md](./operations.md)     |
+| AI-001   | Modelo local (llama.cpp/Ollama)      | [ai.md](./ai.md)                     |
+| DET-001  | Motores de detección (Sigma/YARA/IOC)| [detection.md](./detection.md)       |
+| LOOP-001 | Bucle defensivo autónomo            | [defense_loop.md](./defense_loop.md) |
+| DRILL-001| Drill rojo/azul                    | [drill.md](./drill.md)               |
+| HONEY-001| Superficie de decepción            | [honeypot.md](./honeypot.md)         |
 
 ## Cómo se relacionan con TDD y BDD
 

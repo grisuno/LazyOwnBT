@@ -1,0 +1,24 @@
+title: LazyOwn Persistence Artifact
+id: 4f7c2d90-1e3b-4a6d-b8f5-2c9e0a7d6b31
+status: stable
+description: >
+  Detects files named after LazyOwn or its beacon in persistence locations
+  (systemd units, cron entries, desktop autostart files).
+author: LazyOwnBT
+date: 2026-12-08
+references:
+  - https://attack.mitre.org/techniques/T1543/
+  - https://attack.mitre.org/techniques/T1053/
+tags:
+  - attack.persistence
+  - attack.t1543
+  - attack.t1053
+logsource:
+  category: file_event
+detection:
+  selection_name:
+    TargetFilename|re: '(?i)(\.lazyown|lazyown.*\.(service|timer|cron|desktop))'
+  condition: selection_name
+falsepositives:
+  - Deliberate installation of LazyOwn on an operator host.
+level: medium

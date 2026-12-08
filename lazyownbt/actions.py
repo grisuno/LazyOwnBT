@@ -5,8 +5,9 @@ Contrato: SEC-002 — Ejecución segura de comandos.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -15,7 +16,7 @@ class ActionSpec:
 
     name: str
     description: str
-    params: Dict[str, Type] = field(default_factory=dict)
+    params: dict[str, type] = field(default_factory=dict)
     required: tuple = ()
     permissions: tuple = ()
     timeout_s: int = 30
@@ -29,8 +30,8 @@ class ActionRegistry:
     """Registro cerrado de acciones permitidas (SEC-002.2)."""
 
     def __init__(self) -> None:
-        self._actions: Dict[str, ActionSpec] = {}
-        self._handlers: Dict[str, Callable[..., Any]] = {}
+        self._actions: dict[str, ActionSpec] = {}
+        self._handlers: dict[str, Callable[..., Any]] = {}
 
     def register(self, spec: ActionSpec, handler: Callable[..., Any]) -> None:
         if spec.name in self._actions:
@@ -41,21 +42,21 @@ class ActionRegistry:
     def is_allowed(self, name: str) -> bool:
         return name in self._actions
 
-    def spec(self, name: str) -> Optional[ActionSpec]:
+    def spec(self, name: str) -> ActionSpec | None:
         return self._actions.get(name)
 
-    def handler(self, name: str) -> Optional[Callable[..., Any]]:
+    def handler(self, name: str) -> Callable[..., Any] | None:
         return self._handlers.get(name)
 
-    def names(self) -> List[str]:
+    def names(self) -> list[str]:
         return sorted(self._actions)
 
-    def validate_params(self, name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    def validate_params(self, name: str, params: dict[str, Any]) -> dict[str, Any]:
         """Valida y coerciona parámetros (SEC-002.3)."""
         spec = self.spec(name)
         if spec is None:
             raise ActionParseError(f"Acción no permitida: {name!r}")
-        cleaned: Dict[str, Any] = {}
+        cleaned: dict[str, Any] = {}
         for key, typ in spec.params.items():
             if key not in params:
                 if key in spec.required:
@@ -82,7 +83,7 @@ class ActionRegistry:
 
 # Acciones predefinidas del framework. La lista cerrada es VERSIONADA.
 # Añadir una acción = modificar este registro + tests.
-DEFAULT_ACTIONS: List[ActionSpec] = [
+DEFAULT_ACTIONS: list[ActionSpec] = [
     ActionSpec(
         name="do_resp_block_ip",
         description="Bloquea una IP via iptables (requiere root).",

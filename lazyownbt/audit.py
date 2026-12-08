@@ -10,11 +10,12 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
 
 logger = logging.getLogger("lazyownbt.audit")
 
@@ -23,11 +24,11 @@ logger = logging.getLogger("lazyownbt.audit")
 class AuditRecord:
     action: str
     user: str
-    params: Dict[str, Any]
+    params: dict[str, Any]
     result: str
     duration_ms: int
     timestamp: str
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class AuditLog:
@@ -78,10 +79,10 @@ class AuditLog:
         self,
         action: str,
         user: str,
-        params: Dict[str, Any],
+        params: dict[str, Any],
         result: str,
         duration_ms: int,
-        error: Optional[str] = None,
+        error: str | None = None,
     ) -> AuditRecord:
         rec = AuditRecord(
             action=action,
@@ -110,13 +111,13 @@ class AuditLog:
         return rec
 
     @contextmanager
-    def track(self, action: str, user: str, params: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
+    def track(self, action: str, user: str, params: dict[str, Any]) -> Iterator[dict[str, Any]]:
         """Context manager que mide tiempo y registra resultado/errores."""
-        ctx: Dict[str, Any] = {"error": None, "result": "ok"}
+        ctx: dict[str, Any] = {"error": None, "result": "ok"}
         t0 = time.monotonic()
         try:
             yield ctx
-        except Exception as exc:  # noqa: BLE001 — auditoría captura toda excepción
+        except Exception as exc:
             ctx["error"] = str(exc)
             ctx["result"] = "error"
             raise
@@ -130,7 +131,7 @@ class AuditLog:
                 error=ctx["error"],
             )
 
-    def fetch(self, limit: int = 100) -> List[AuditRecord]:
+    def fetch(self, limit: int = 100) -> list[AuditRecord]:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM action_audit ORDER BY timestamp DESC LIMIT ?", (limit,)

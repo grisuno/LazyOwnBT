@@ -30,11 +30,19 @@ LazyOwnBT/
 ├── lazyownbt/                  # Paquete principal (Boy Scout: modular desde SEC-*)
 │   ├── __init__.py
 │   ├── config.py               # Carga .env, valida secretos (SEC-001)
-│   ├── security.py             # SecretsFilter, verify_password (SEC-001)
+│   ├── security.py             # SecretsFilter, redact_secrets, verify_password (SEC-001)
 │   ├── actions.py              # ActionRegistry, ActionSpec (SEC-002)
 │   ├── audit.py                # AuditLog en SQLite (SEC-002.5)
 │   ├── handlers.py             # Handlers puros, sin subprocess dinámico
-│   └── web.py                  # Factory Flask (SEC-001, SEC-002, SEC-003)
+│   ├── web.py                  # Factory Flask (SEC-001, SEC-002, SEC-003) + API defensiva
+│   ├── llm.py                  # Cliente local llama.cpp/Ollama (AI-001)
+│   ├── detection/              # Eventos normalizados, Sigma, YARA, catálogo IOC (DET-001)
+│   ├── rules/                  # Reglas Sigma (*.yml) y YARA (*.yar) versionadas
+│   ├── response.py             # Acciones de respuesta con policy y dry-run (LOOP-001)
+│   ├── defense_loop.py         # Bucle defensivo autónomo + ledger SQLite (LOOP-001)
+│   ├── drill.py                # Drill rojo/azul (DRILL-001)
+│   ├── honeypot.py             # Superficie de decepción tipo ArtexPot (HONEY-001)
+│   └── cli.py                  # CLI `lazyownbt` (loop, tasks, detect, drill, rules, honeypot, serve)
 ├── tests/
 │   ├── conftest.py             # Fixtures + step definitions BDD
 │   ├── features/               # Escenarios Gherkin (BDD)
@@ -250,23 +258,23 @@ Ver `.env.example`. Resumen:
 
 ## Estado actual de la base de tests
 
-62 tests, 100% verde:
-- 13 TDD en `test_security.py`
-- 12 TDD en `test_command_execution.py`
-- 8 TDD en `test_production.py`
-- 4 TDD en `test_configuration.py`
-- 7 BDD en `test_secrets_bdd.py`
-- 8 BDD en `test_command_execution_bdd.py`
-- 7 BDD en `test_production_bdd.py`
-- 3 BDD en `test_configuration_bdd.py`
+250 tests, 100% verde, cobertura 86% (mínimo 70%):
+- 62 tests heredados (TDD + BDD de SEC-*, CFG-*, OPS-*)
+- TDD nuevos por contrato: `test_llm.py` (AI-001), `test_sigma_engine.py`,
+  `test_iocs.py`, `test_detection_engine.py`, `test_yara_engine.py` (DET-001),
+  `test_response.py` y `test_defense_loop.py` (LOOP-001),
+  `test_defense_tasks.py` (workers, sandbox, steering, kill por tarea,
+  multi-target), `test_drill.py` (DRILL-001), `test_honeypot.py` (HONEY-001),
+  `test_web_defense.py`, `test_cli.py` y `test_app_wiring.py` (integración
+  estática del shell cmd2 con los modulos defensivos).
 
 ## Próximos gaps conocidos (backlog)
 
-- Modularizar `app.py` (5.271 líneas) en `lazyownbt/cli/`, `lazyownbt/fim/`,
+- Modularizar `app.py` (5.338 líneas) en `lazyownbt/cli/`, `lazyownbt/fim/`,
   `lazyownbt/network/`, etc. (mantener compat con `from app import LazyOwnApp`).
-- Mapeo MITRE ATT&CK en cada detección.
-- Reglas Sigma/YARA en lugar de regex ad-hoc.
-- Integración con auditd / sysmon-for-linux / falco.
+- Enforcar de verdad el blocklist (hoy se escribe a archivo; falta integración
+  con nftables/iptables bajo la misma policy).
+- Integración con auditd / sysmon-for-linux / falco como fuentes de eventos.
 - Exportación a SIEM (syslog/CEF/LEEF).
 - STIX 2.1 / TAXII para IoC.
 - Health/Metrics endpoints (`/healthz` ya existe; falta `/metrics` Prometheus).

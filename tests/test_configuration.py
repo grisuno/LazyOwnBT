@@ -11,7 +11,6 @@ import pytest
 
 from lazyownbt.config import ConfigError, load_settings
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 

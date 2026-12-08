@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 APP_FILES = ["main.py", "app.py", "lazyownbt/web.py", "lazyownbt/handlers.py", "skills/lazyownbt_mcp.py"]
 

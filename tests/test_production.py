@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -47,9 +46,9 @@ def test_bind_warns_when_public(monkeypatch: pytest.MonkeyPatch, caplog: pytest.
     monkeypatch.setenv("JWT_SECRET_KEY", "x" * 64)
     monkeypatch.setenv("ADMIN_PASSWORD", "x" * 32)
     monkeypatch.setenv("FLASK_ENV", "development")
-    from lazyownbt.web import create_app
-
     import logging
+
+    from lazyownbt.web import create_app
     with caplog.at_level(logging.WARNING, logger="lazyownbt.web"):
         create_app(debug=False)
     assert any("SEC-003.2" in r.getMessage() for r in caplog.records), [r.getMessage() for r in caplog.records]

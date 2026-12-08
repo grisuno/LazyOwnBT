@@ -11,10 +11,10 @@ import os
 import re
 import socket
 import subprocess
-from typing import Any, Callable, Dict
+from collections.abc import Callable
+from typing import Any
 
 from lazyownbt.actions import ActionSpec
-
 
 _IP_RE = re.compile(r"^(\d{1,3}\.){3}\d{1,3}$")
 
@@ -57,7 +57,7 @@ def handle_resp_kill_proc(pid: int = 0, signal: int = 15, **_extra: Any) -> str:
         raise ValueError("señal no permitida")
     if os.geteuid() != 0 and pid != os.getpid():
         return f"DRY-RUN: enviaría SIG{signal} al PID {pid}"
-    os.kill(pid, signal)  # noqa: S101 — acción explícita
+    os.kill(pid, signal)
     return f"OK: señal {signal} enviada al PID {pid}"
 
 
@@ -81,7 +81,7 @@ def handle_ai_playbook(scenario: str = "", **_extra: Any) -> str:
     return f"OK: playbook generado para '{scenario[:80]}'"
 
 
-def build_default_handlers() -> Dict[str, Callable[..., Any]]:
+def build_default_handlers() -> dict[str, Callable[..., Any]]:
     return {
         "do_resp_block_ip": handle_resp_block_ip,
         "do_resp_kill_proc": handle_resp_kill_proc,
@@ -93,12 +93,12 @@ def build_default_handlers() -> Dict[str, Callable[..., Any]]:
 
 
 __all__ = [
+    "ActionSpec",
     "build_default_handlers",
-    "handle_resp_block_ip",
-    "handle_resp_kill_proc",
-    "handle_net_scan",
+    "handle_ai_playbook",
     "handle_fim_scan",
     "handle_lazynmap",
-    "handle_ai_playbook",
-    "ActionSpec",
+    "handle_net_scan",
+    "handle_resp_block_ip",
+    "handle_resp_kill_proc",
 ]

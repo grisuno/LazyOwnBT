@@ -172,6 +172,43 @@ def _register_routes(app: Flask) -> None:
         limit = min(int(request.args.get("limit", 100)), 1000)
         return jsonify([r.__dict__ for r in audit.fetch(limit=limit)])
 
+    @app.route("/api/defense/status", methods=["GET"])
+    @jwt_required()
+    def api_defense_status():
+        """Recent defense loop runs, detections and actions from the ledger."""
+        from lazyownbt.defense_loop import LoopLedger
+
+        try:
+            limit = max(1, min(int(request.args.get("limit", 20)), 200))
+        except ValueError:
+            limit = 20
+        ledger = LoopLedger(os.environ.get("LAZYOWN_LOOP_DB", "./defense_loop.db"))
+        return jsonify(
+            runs=ledger.fetch_runs(limit=limit),
+            detections=ledger.fetch_detections(limit=limit),
+            actions=ledger.fetch_actions(limit=limit),
+        )
+
+    @app.route("/api/defense/detect", methods=["POST"])
+    @jwt_required()
+    def api_defense_detect():
+        """Evaluate one caller-supplied event against the bundled rules."""
+        from lazyownbt.detection.engine import DetectionEngine
+        from lazyownbt.detection.events import Event
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
+        try:
+            event = Event.from_dict(data)
+        except (TypeError, ValueError) as exc:
+            return jsonify(error=str(exc)), 400
+        engine = app.config.get("DETECTION_ENGINE")
+        if engine is None:
+            engine = DetectionEngine.from_defaults()
+            app.config["DETECTION_ENGINE"] = engine
+        return jsonify(detections=[item.to_dict() for item in engine.evaluate(event)])
+
     @app.errorhandler(404)
     def not_found(_):
         return jsonify(error="No encontrado"), 404
@@ -209,7 +246,9 @@ def _handle_command(app: Flask) -> Any:
         return jsonify(error=str(exc)), 400
 
     handler = registry.handler(action)
-    spec: ActionSpec = registry.spec(action)  # type: ignore[assignment]
+    spec: ActionSpec | None = registry.spec(action)
+    if handler is None or spec is None:
+        return jsonify(error="Acción no permitida"), 403
     with audit.track(action=action, user=user, params=params):
         # SEC-002.4: timeout duro a través de un watchdog en el caller.
         # Aquí delegamos al handler (que es código de aplicación, no shell).

@@ -281,7 +281,7 @@ def try_create_app(monkeypatch: pytest.MonkeyPatch):
     from lazyownbt.web import create_app
     try:
         create_app(debug=False)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return exc
     return None
 
@@ -290,7 +290,7 @@ def try_create_app(monkeypatch: pytest.MonkeyPatch):
 def load_config(monkeypatch: pytest.MonkeyPatch):
     try:
         return load_settings()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return exc
 
 
@@ -357,16 +357,6 @@ def load_cfg(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
         # Para que assert_dev_warning pueda leer la salida.
         captured = capsys.readouterr()
         load_cfg._last_captured = captured  # type: ignore[attr-defined]
-
-
-@then("debe imprimir una advertencia en stderr")
-def assert_dev_warning(capsys: pytest.CaptureFixture[str]):
-    out = capsys.readouterr()
-    if not (out.out or out.err):
-        captured = getattr(load_cfg, "_last_captured", None)
-        if captured is not None:
-            out = captured
-    assert "JWT_SECRET_KEY" in (out.out + out.err)
 
 
 @when("se invoca la CLI con --debug", target_fixture="cli_exc")
@@ -574,6 +564,7 @@ def assert_not_contains(logged_msg: str, needle: str):
 @then("cada paquete importado debe figurar en pyproject.toml (deps o extras)")
 def assert_imports_covered(imports):
     import re as _re
+
     import tomllib
     with (ROOT / "pyproject.toml").open("rb") as f:
         data = tomllib.load(f)

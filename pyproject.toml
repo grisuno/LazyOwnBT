@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lazyownbt"
-version = "1.0.0"
+version = "1.1.0"
 description = "LazyOwnBT — Blue Team defensive framework for Linux"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,9 @@ authors = [{ name = "Gris Uno", email = "grisuno@example.com" }]
 dependencies = [
     "python-dotenv>=1.0.0",
 ]
+
+[project.scripts]
+lazyownbt = "lazyownbt.cli:main"
 
 [project.optional-dependencies]
 # CLI base (cmd2 + psutil + tabulate)
@@ -54,6 +57,10 @@ fim = [
     "watchdog>=3.0.0",
     "cachetools>=5.3.0",
 ]
+# Motor YARA opcional (detección de contenido)
+detection = [
+    "yara-python>=4.5.0",
+]
 # Utilidades varias
 utils = [
     "rich>=13.0.0",
@@ -63,7 +70,7 @@ utils = [
 ]
 # Todo-en-uno (lo que necesita un despliegue completo)
 all = [
-    "lazyownbt[cli,web,ai,rag,fim,utils]",
+    "lazyownbt[cli,web,ai,rag,fim,utils,detection]",
 ]
 # Dependencias de desarrollo
 dev = [
@@ -82,6 +89,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["lazyownbt*"]
 exclude = ["tests*", "specs*", "docs*"]
+
+[tool.setuptools.package-data]
+lazyownbt = ["rules/sigma/*.yml", "rules/yara/*.yar"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

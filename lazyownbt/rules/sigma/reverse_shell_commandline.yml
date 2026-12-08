@@ -1,0 +1,29 @@
+title: Reverse Shell Command Line
+id: 6d2f1a5e-8f0f-4b1e-a7b4-5c2d9e3a1f10
+status: stable
+description: >
+  Detects classic reverse shell one-liners: bash interactive shell over
+  /dev/tcp, netcat with command execution, or socat exec. These are the
+  most common post-exploitation payloads dropped by auto loops.
+author: LazyOwnBT
+date: 2026-12-08
+references:
+  - https://attack.mitre.org/techniques/T1059/004/
+tags:
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  category: process_creation
+detection:
+  selection_bash:
+    CommandLine|contains|all:
+      - 'bash -i'
+      - '/dev/tcp/'
+  selection_nc:
+    CommandLine|re: '(?i)\b(nc|ncat)\b.*\s-e\s+'
+  selection_socat:
+    CommandLine|re: '(?i)\bsocat\b.*\bexec:'
+  condition: 1 of selection_*
+falsepositives:
+  - Administrative scripts that intentionally open reverse shells in a lab.
+level: critical

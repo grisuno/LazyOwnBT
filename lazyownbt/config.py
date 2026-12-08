@@ -10,12 +10,11 @@ import secrets
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
 
 from dotenv import load_dotenv
 
 # Llaves de secretos que el SecretsFilter debe redactar en logs.
-SECRETS_ENV_KEYS: List[str] = [
+SECRETS_ENV_KEYS: list[str] = [
     "JWT_SECRET_KEY",
     "ADMIN_PASSWORD",
     "ADMIN_PASSWORD_HASH",
@@ -111,7 +110,7 @@ class Settings:
     bind_host: str
     bind_port: int
     command_timeout: int
-    secrets_env_keys: List[str] = field(default_factory=lambda: list(SECRETS_ENV_KEYS))
+    secrets_env_keys: list[str] = field(default_factory=lambda: list(SECRETS_ENV_KEYS))
 
     @property
     def is_production(self) -> bool:
